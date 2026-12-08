@@ -14,5 +14,6 @@ mkdir -p "$DEST"
 rsync -a --delete --exclude '__pycache__' --exclude '*.db' --exclude '*.db-journal' \
   "$REPO/backend/" "$DEST/backend/"
 cp "$REPO/local/frameatlas_launcher.py" "$REPO/local/Start Frame Atlas (Windows).bat" \
-   "$REPO/local/README - Frame Atlas on this computer.txt" "$DEST/"
+   "$REPO/local/README - Frame Atlas on this computer.txt" \
+   "$REPO/local/requirements-local.txt" "$DEST/"
 echo "Published $(git -C "$REPO" rev-parse --short HEAD) to: $DEST"

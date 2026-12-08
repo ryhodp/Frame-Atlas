@@ -5,8 +5,9 @@ the app and saves the library to Google Drive. Without those variables both
 routes behave as if local mode doesn't exist.
 """
 import os
+import webbrowser
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, redirect, request
 
 import crop
 import sync
@@ -31,6 +32,17 @@ def _busy_jobs():
     if tagging._tag_progress['running']:
         busy.append('auto-tagging')
     return busy
+
+
+@bp.before_app_request
+def google_sign_in_in_real_browser():
+    """Google refuses to sign you in inside an app window, so in window mode
+    the "Connect Google" buttons open the normal web browser for that step."""
+    if (request.path == '/api/auth/google/login' and os.environ.get('FA_WINDOW') == '1'
+            and not request.args.get('external') and _auto_login_allowed()):
+        webbrowser.open(request.base_url + '?external=1')
+        return redirect('/settings')
+    return None
 
 
 @bp.route('/api/local', methods=['GET'])

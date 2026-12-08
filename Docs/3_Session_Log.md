@@ -4207,3 +4207,14 @@ real-conflict cases checked. The PC has NOT been tested yet.
 
 ### Starting point for next session
 Set up and test on the PC.
+
+---
+
+## 2026-12-08 — V98: Frame Atlas opens in its own window
+
+- pywebview window (`local/requirements-local.txt`); closing it, Cmd+Q or Quit saves to Drive and
+  quits. Mac app is a tiny compiled launcher so the Dock says "Frame Atlas". Google "Connect" opens
+  the normal browser. Falls back to the browser if the window library fails.
+- Tested on Mac with a scratch library: all three ways of quitting; 46 Python tests green.
+- Ryan confirmed by hand: download, PDF export, drag-and-drop upload, presentation mode. Google
+  connect is not tried yet. The Windows PC is untested.

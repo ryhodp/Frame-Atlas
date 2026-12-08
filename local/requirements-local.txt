@@ -1,0 +1,2 @@
+# Extra packages only the local app needs (its own window). Not used by tests/CI.
+pywebview==6.2.1

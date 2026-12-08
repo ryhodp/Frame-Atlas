@@ -12,13 +12,12 @@ OPEN
   Mac: double-click "Frame Atlas" on the Desktop.
   PC:  double-click "Start Frame Atlas (Windows).bat" in Frame Atlas\App
        (or your desktop shortcut to it).
-  Your browser opens at http://localhost:8080. No password, no extra window.
-  If you closed the tab, just open Frame Atlas again.
+  Frame Atlas opens in its own window. No password.
 
 QUIT
-  Click "Quit" at the bottom left inside Frame Atlas. It saves your library to
-  Drive and tells you when it's done. (It also saves every 10 minutes.)
-  Closing only the browser tab leaves it running in the background.
+  Close the window (or press Cmd+Q on the Mac, or click "Quit" inside the app).
+  It shows "Saving your library to Google Drive…" and then closes completely.
+  (It also saves every 10 minutes while open.)
 
 SWITCHING COMPUTERS
   1. Quit on the first computer and let Google Drive finish syncing.

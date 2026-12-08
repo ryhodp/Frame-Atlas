@@ -34,6 +34,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.request
 import socket
 import webbrowser
@@ -68,6 +69,7 @@ _save_lock = threading.Lock()
 # --app = started from the app icon: no Terminal window, so messages go to a log
 # file and anything you need to see or answer comes up as a pop-up.
 APP_MODE = '--app' in sys.argv
+USE_WINDOW = False  # set once we know the window library works on this computer
 
 
 def say(msg=''):
@@ -91,14 +93,14 @@ def alert(msg):
         _mac_dialog(msg, '"OK"', 'OK')
 
 
-def confirm(msg):
+def confirm(msg, yes='Open anyway'):
     say(msg)
     if not APP_MODE:
-        return input('Type OPEN to continue anyway > ').strip().upper() == 'OPEN'
+        return input(f'Type OPEN to {yes.lower()} > ').strip().upper() == 'OPEN'
     if os.name == 'nt':
         import ctypes  # Yes/No, "No" preselected
-        return ctypes.windll.user32.MessageBoxW(0, msg + '\n\nOpen anyway?', 'Frame Atlas', 0x40134) == 6
-    return 'Open anyway' in _mac_dialog(msg, '"Cancel", "Open anyway"', 'Cancel')
+        return ctypes.windll.user32.MessageBoxW(0, f'{msg}\n\n{yes}?', 'Frame Atlas', 0x40134) == 6
+    return yes in _mac_dialog(msg, f'"Cancel", "{yes}"', 'Cancel')
 
 
 def fail(msg):
@@ -166,9 +168,12 @@ def quiet():
 
 
 def ensure_venv():
-    req = os.path.join(BACKEND, 'requirements.txt')
-    with open(req, 'rb') as f:
-        req_hash = hashlib.sha256(f.read()).hexdigest()
+    reqs = [os.path.join(BACKEND, 'requirements.txt'), os.path.join(APP_DIR, 'requirements-local.txt')]
+    digest = hashlib.sha256()
+    for path in reqs:
+        with open(path, 'rb') as f:
+            digest.update(f.read())
+    req_hash = digest.hexdigest()
     marker = os.path.join(VENV, 'frame-atlas-requirements.sha256')
     if not os.path.exists(VPY):
         if sys.version_info[:2] not in ((3, 11), (3, 12)):
@@ -181,7 +186,7 @@ def ensure_venv():
     if (open(marker).read().strip() if os.path.exists(marker) else '') != req_hash:
         say('Installing the packages Frame Atlas needs...')
         subprocess.check_call([VPY, '-m', 'pip', 'install', '-q', '--upgrade', 'pip'], **quiet())
-        subprocess.check_call([VPY, '-m', 'pip', 'install', '-q', '-r', req], **quiet())
+        subprocess.check_call([VPY, '-m', 'pip', 'install', '-q', '-r', reqs[0], '-r', reqs[1]], **quiet())
         with open(marker, 'w') as f:
             f.write(req_hash)
 
@@ -351,14 +356,19 @@ def healthy():
 def start_app():
     env = {k: v for k, v in os.environ.items() if not k.startswith(('FA_', 'GOOGLE_', 'GEMINI_', 'FLASK_'))}
     env.update(load_env())
+    if USE_WINDOW:
+        env['FA_WINDOW'] = '1'
     env.update(FA_DB_PATH=LOCAL_DB, FA_AUTO_LOGIN='1', FA_QUIT_FILE=QUIT_FILE, PYTHONUNBUFFERED='1', PYTHONDONTWRITEBYTECODE='1')
     log = open(LOG, 'a', encoding='utf-8')
     log.write(f'\n===== {datetime.now():%Y-%m-%d %H:%M:%S} on {MACHINE} =====\n')
     log.flush()
-    code = f"import app; app.app.run(host='127.0.0.1', port={PORT}, debug=False, threaded=True)"
+    code = ("import os, sys, threading; "
+            "threading.Thread(target=lambda: (sys.stdin.buffer.read(), os._exit(0)), daemon=True).start(); "
+            f"import app; app.app.run(host='127.0.0.1', port={PORT}, debug=False, threaded=True)")
     kwargs = ({'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW}
               if os.name == 'nt' else {'start_new_session': True})
-    return subprocess.Popen([VPY, '-c', code], cwd=BACKEND, env=env, stdout=log, stderr=subprocess.STDOUT, **kwargs)
+    return subprocess.Popen([VPY, '-c', code], cwd=BACKEND, env=env, stdin=subprocess.PIPE,
+                            stdout=log, stderr=subprocess.STDOUT, **kwargs)
 
 
 def stop_app(proc):
@@ -404,35 +414,177 @@ def status_server(status):
     return server
 
 
-def wait_for_quit(proc):
-    """Returns when the Quit button is pressed, Enter is pressed (Terminal
-    use), or the app dies on its own."""
-    enter = threading.Event()
+def wait_for_quit(proc, closing=None):
+    """Returns when you ask to quit (closing the window, the Quit button, or
+    Enter in Terminal), or the app dies on its own."""
+    closing = closing or threading.Event()
     if not APP_MODE and sys.stdin and not sys.stdin.closed:
         def read():
             try:
                 input()
-                enter.set()
+                closing.set()
             except (EOFError, OSError):
                 pass
         threading.Thread(target=read, daemon=True).start()
-    while not enter.wait(0.5):
+    while True:
+        asked = closing.wait(0.5)
         if os.path.exists(QUIT_FILE):
             return
+        if asked:
+            if may_quit():
+                return
+            closing.clear()
         if proc.poll() is not None:
             alert(f'Frame Atlas stopped unexpectedly. Saving your library now. Details are in {LOG}')
             return
 
 
+def may_quit():
+    """Closing the window asks the same question as the Quit button: is a crop,
+    sync or auto-tag still running?"""
+    def ask(force):
+        req = urllib.request.Request(URL + '/api/local/quit', data=json.dumps({'force': force}).encode(),
+                                     headers={'Content-Type': 'application/json'}, method='POST')
+        urllib.request.urlopen(req, timeout=10).close()
+    try:
+        ask(False)
+    except urllib.error.HTTPError as e:
+        if e.code == 409:
+            busy = ' and '.join(json.loads(e.read()).get('busy', []))
+            if not confirm(f'Frame Atlas is still {busy}. Quitting now will cut that off.', yes='Quit anyway'):
+                return False
+            ask(True)
+    except Exception:
+        pass  # app not answering: nothing to wait for, just save and close
+    return True
+
+
+def open_session():
+    """Library from Drive -> this computer, then start the app. Returns it."""
+    open_library()
+    mark_open()
+    if os.path.exists(QUIT_FILE):
+        os.remove(QUIT_FILE)
+    proc = start_app()
+    try:
+        for _ in range(180):
+            if healthy():
+                return proc
+            if proc.poll() is not None:
+                raise RuntimeError('the app stopped while starting')
+            time.sleep(1)
+        raise RuntimeError('the app did not start within 3 minutes')
+    except BaseException as e:
+        try:
+            with open(LOG, encoding='utf-8', errors='replace') as f:
+                say(''.join(f.readlines()[-25:]))
+            alert(f'Frame Atlas could not start: {e}. Details are in {LOG}')
+        finally:
+            stop_app(proc)
+            mark_closed()
+        sys.exit(1)
+
+
+def close_session(proc, stop):
+    """Stop the app and save to Drive. Returns True if the save worked."""
+    stop.set()
+    say('Closing Frame Atlas and saving your library to Google Drive...')
+    stop_app(proc)
+    try:
+        save_to_drive('on quit')
+        mark_closed()
+        say('Done. Wait for Google Drive to finish syncing before opening Frame Atlas on the other computer.')
+        return True
+    except Exception as e:
+        alert(f'The final save to Google Drive failed ({e}). Your changes are safe on this computer '
+              'and will be saved the next time you open Frame Atlas here.')
+        return False
+
+
+# ── Frame Atlas in its own window ───────────────────────────────────────────
+
+def splash(text):
+    return ('<body style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;'
+            'background:#141416;color:#c9c5bd;font:15px -apple-system,Segoe UI,sans-serif">' + text + '</body>')
+
+
+def allow_fullscreen(window):
+    """Mac: presentation mode needs full screen switched on for the window."""
+    if sys.platform != 'darwin':
+        return
+    from PyObjCTools import AppHelper
+    from webview.platforms.cocoa import BrowserView
+
+    def enable():
+        try:
+            BrowserView.instances[window.uid].webview.configuration().preferences().setElementFullscreenEnabled_(True)
+        except Exception as e:
+            say(f'Full screen could not be enabled: {e}')
+    AppHelper.callAfter(enable)
+
+
+def run_window(webview, after_load=None):
+    """The window opens at once; closing it (red button, Cmd+Q, or Quit) saves
+    the library to Drive and then quits completely."""
+    webview.settings['ALLOW_DOWNLOADS'] = True
+    window = webview.create_window('Frame Atlas', html=splash('Opening your library…'), width=1440, height=900,
+                                   min_size=(900, 600), background_color='#141416', text_select=True)
+    closing = threading.Event()
+    finished = threading.Event()
+
+    def on_closing():
+        if finished.is_set():
+            return True
+        closing.set()
+        return False  # stay open until the save is done
+    window.events.closing += on_closing
+
+    def session():
+        try:
+            allow_fullscreen(window)
+            proc = open_session()
+            stop = threading.Event()
+            threading.Thread(target=autosave_loop, args=(stop,), daemon=True).start()
+            say(f'Frame Atlas is running in its own window ({URL})')
+            window.load_url(URL)
+            if after_load:
+                threading.Thread(target=after_load, args=(window,), daemon=True).start()
+            wait_for_quit(proc, closing)
+            window.load_html(splash('Saving your library to Google Drive…'))
+            close_session(proc, stop)
+            if os.path.exists(QUIT_FILE):
+                os.remove(QUIT_FILE)
+        except SystemExit:
+            pass
+        except Exception as e:
+            alert(f'Frame Atlas ran into a problem: {e}. Your changes are kept on this computer.')
+        finally:
+            finished.set()
+            window.destroy()
+
+    webview.start(session, private_mode=False, storage_path=os.path.join(HOME, 'webview'))
+
+
+# ── start ───────────────────────────────────────────────────────────────────
+
+def in_venv():
+    return os.path.realpath(sys.prefix) == os.path.realpath(VENV)
+
+
 def main():
+    global USE_WINDOW
     os.makedirs(HOME, exist_ok=True)
     if APP_MODE:
         sys.stdout = sys.stderr = open(LAUNCHER_LOG, 'a', encoding='utf-8', buffering=1)
     say(f'Frame Atlas  {datetime.now():%Y-%m-%d %H:%M}\n')
     if healthy():
-        say(f'Frame Atlas is already open on this computer: {URL}')
-        if OPEN_BROWSER:
-            webbrowser.open(URL)
+        alert(f'Frame Atlas is already open on this computer.')
+        return
+    ensure_venv()
+    if APP_MODE and not in_venv():
+        # The window library lives in Frame Atlas's own Python: carry on there.
+        python = os.path.join(VENV, 'Scripts', 'pythonw.exe') if os.name == 'nt' else VPY
+        subprocess.Popen([python, os.path.abspath(__file__), '--app'])
         return
     # One launcher at a time, including while another is still starting or saving.
     guard = socket.socket()
@@ -442,13 +594,19 @@ def main():
     except OSError:
         alert('Frame Atlas is still starting up or saving. Give it a moment, then open it again.')
         return
-    ensure_venv()
-    open_library()
-    mark_open()
-    if os.path.exists(QUIT_FILE):
-        os.remove(QUIT_FILE)
 
-    proc = start_app()
+    if APP_MODE:
+        try:
+            import webview
+            USE_WINDOW = True
+        except Exception as e:
+            say(f'No app window on this computer ({e}); using the web browser instead.')
+    if USE_WINDOW:
+        run_window(webview)
+        return
+
+    # Fallback: run in the web browser (Terminal use, or no window library).
+    proc = open_session()
     stop = threading.Event()
 
     def on_signal(*_):
@@ -457,16 +615,7 @@ def main():
     for name in names:
         if hasattr(signal, name):
             signal.signal(getattr(signal, name), on_signal)
-
     try:
-        for _ in range(180):
-            if healthy():
-                break
-            if proc.poll() is not None:
-                raise RuntimeError('the app stopped while starting')
-            time.sleep(1)
-        else:
-            raise RuntimeError('the app did not start within 3 minutes')
         threading.Thread(target=autosave_loop, args=(stop,), daemon=True).start()
         say(f'\nFrame Atlas is running: {URL}')
         say('To quit, click Quit at the bottom left inside Frame Atlas.\n')
@@ -475,30 +624,16 @@ def main():
         wait_for_quit(proc)
     except KeyboardInterrupt:
         pass
-    except Exception as e:
-        with open(LOG, encoding='utf-8', errors='replace') as f:
-            say(''.join(f.readlines()[-25:]))
-        alert(f'Frame Atlas could not start: {e}. Details are in {LOG}')
     finally:
         # Don't let a second signal (closing a window, shutting down) cut the save off.
         for name in names + ('SIGINT',):
             if hasattr(signal, name):
                 signal.signal(getattr(signal, name), signal.SIG_IGN)
-        stop.set()
         quit_clicked = os.path.exists(QUIT_FILE)
-        say('Closing Frame Atlas and saving your library to Google Drive...')
-        stop_app(proc)
         status = {'state': 'saving'}
+        stop_app(proc)
         server = status_server(status) if quit_clicked else None
-        try:
-            save_to_drive('on quit')
-            mark_closed()
-            status['state'] = 'saved'
-            say('Done. Wait for Google Drive to finish syncing before opening Frame Atlas on the other computer.')
-        except Exception as e:
-            status['state'] = 'failed'
-            alert(f'The final save to Google Drive failed ({e}). Your changes are safe on this computer '
-                  'and will be saved the next time you open Frame Atlas here.')
+        status['state'] = 'saved' if close_session(proc, stop) else 'failed'
         if quit_clicked:
             os.remove(QUIT_FILE)
         if server:
