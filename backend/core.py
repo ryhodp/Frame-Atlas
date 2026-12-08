@@ -238,6 +238,48 @@ def adopt_session_from_header(app):
         session.update(data)
 
 
+# Local auto-login (V96, the move off Railway). When Frame Atlas runs on Ryan's
+# own computer through local/frameatlas_launcher.py, there's no one else to
+# keep out, so the launcher sets FA_AUTO_LOGIN=1 and every request is treated as
+# the admin (user 1) — no password screen. Unset everywhere else, so nothing
+# changes for any hosted copy or for the test suite.
+#
+# Guarded so ONLY this computer's own browser tab gets in: the launcher binds
+# the server to 127.0.0.1 (nothing on the network can connect), and a request
+# must also name localhost as its Host (blocks DNS-rebinding tricks) and come
+# from a Frame Atlas page, not another website open in the same browser —
+# CORS(app) lets any site make requests here, so without the Origin check a
+# random web page could read or change the library.
+_LOCAL_HOSTS = ('localhost', '127.0.0.1')
+
+
+def _auto_login_allowed():
+    if os.environ.get('FA_AUTO_LOGIN') != '1':
+        return False
+    if request.host.rsplit(':', 1)[0] not in _LOCAL_HOSTS:
+        return False
+    if request.headers.get('Sec-Fetch-Site') == 'cross-site':
+        return False
+    origin = request.headers.get('Origin') or request.headers.get('Referer')
+    if origin:
+        host = origin.split('://', 1)[-1].split('/', 1)[0].rsplit(':', 1)[0]
+        if host not in _LOCAL_HOSTS:
+            return False
+    return True
+
+
+def _auto_login_admin():
+    conn = get_db()
+    try:
+        row = conn.execute('SELECT id, username, role FROM users WHERE id = 1').fetchone()
+    finally:
+        conn.close()
+    if row:
+        session['user_id'] = row['id']
+        session['username'] = row['username']
+        session['role'] = row['role'] or 'admin'
+
+
 def check_login_required(app):
     """The actual @app.before_request gate logic. app.py registers this by
     wrapping it in its own before_request function (the decorator itself has
@@ -248,6 +290,8 @@ def check_login_required(app):
     path = request.path
     if not path.startswith('/api/'):
         return None
+    if not session.get('user_id') and _auto_login_allowed():
+        _auto_login_admin()
     if path in PUBLIC_API_ROUTES or path.startswith('/api/share/'):
         return None
     if not session.get('user_id'):

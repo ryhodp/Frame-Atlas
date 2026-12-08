@@ -21,3 +21,8 @@ Test Photos/
 *.db-journal
 *.db-wal
 *.db-shm
+
+# Local setup (replaces Railway): built web interface copied into backend/, and settings files.
+backend/static/
+*.env
+.env
