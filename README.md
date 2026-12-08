@@ -1,5 +1,9 @@
 # Frame Atlas — Reference Library for Cinematographers
 
+> **Since December 2026 Frame Atlas runs locally on your own computers, not on Railway.**
+> See [local/README - Frame Atlas on this computer.txt](local/README%20-%20Frame%20Atlas%20on%20this%20computer.txt).
+> The Railway instructions below are out of date.
+
 A self-hosted personal web app that turns Google Drive folders of reference images into a fully searchable, AI-tagged visual library.
 
 **Status:** Day 1 — Skeleton Deploy ✅

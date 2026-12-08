@@ -51,7 +51,7 @@ entries — only append) at **either** of these triggers:
 
 1. **A day's "Done when" criteria (from the Build Timeline) are actually met** — append the entry
    as soon as that's verified true, without waiting to be told. If a "Done when" criterion
-   requires Ryan's own confirmation (e.g. "confirmed on the live site"), wait for that
+   requires Ryan's own confirmation (e.g. "confirmed in the app on his Mac"), wait for that
    confirmation before logging it as met — don't log a step as done on the strength of a local
    test alone if the criterion specifically calls for the live check.
 2. **Ryan says "End chat"** — append a wrap-up entry covering whatever was done this session, even
@@ -66,10 +66,27 @@ starting point for next session.
 
 **Frame Atlas** is a self-hosted visual reference library for cinematographers. It turns a Google Drive folder of inspiration images into a searchable, AI-tagged tool.
 
-- **Live URL:** `https://frame-atlas-production.up.railway.app`
-- **GitHub repo:** `frame-atlas`
-- **Deployment platform:** Railway (project: "daring-light," service: "Frame-Atlas")
-- **Auto-deploy:** Every push to GitHub triggers a Railway redeploy (~2–3 min for code changes, 3+ min if `requirements.txt` changes)
+- **GitHub repo:** `ryhodp/Frame-Atlas`
+- **Where it runs (since Dec 7, 2026):** on Ryan's own computers (Mac and PC), in its own app window. **There is no website and no Railway** — all Railway projects were deleted and the plan cancelled. Pushing to GitHub deploys nothing.
+
+---
+
+## Running Locally (V96–V98) — read this before changing or shipping anything
+
+**What lives where, in Google Drive > `Frame Atlas`:**
+- `App/` — the program both computers run (a published copy of `backend/` + the launcher)
+- `Library Data/library.db` — the live library. `frame-atlas.env` beside it holds the keys; never print or commit its values. The `library-backup-*.db.gz` files are old backups — don't delete them
+- `Inspiration Images/` — the photos
+
+**Shipping a code change:** edit the repo, run the tests, then `bash local/publish_app.sh` (builds the frontend and copies everything to Drive `App/`). **A change is not live until this is run**, and Ryan has to quit and reopen the app to see it. Commit/push is separate.
+
+**How a session works (`local/frameatlas_launcher.py`):** copy `library.db` from Drive to `~/FrameAtlas/data/` → run the app on that local copy (SQLite is unsafe to run straight out of Drive) → save back to Drive every 10 minutes and on quit. `library.db.saved.json` fingerprints the last save; `library.db.in-use.txt` says which computer has it open. If the other computer saved over unsaved local changes, those are kept as `library-unsaved-*.db`. One computer at a time.
+
+**The window (pywebview, `local/requirements-local.txt`):** closing it, Cmd+Q or the Quit button saves, then quits completely. Falls back to the web browser if the window library fails. Google sign-in opens the normal browser. On the Mac, `local/make_mac_app.sh` builds the Desktop app (a tiny compiled launcher so the Dock says "Frame Atlas"); don't `codesign` the bundle — the Desktop's iCloud attributes make it fail. On Windows: `Start Frame Atlas (Windows).bat` in Drive `App/`, with Python 3.12 installed (**not yet tested on the PC**).
+
+**Local-only switches:** the launcher sets `FA_AUTO_LOGIN=1` (no password; only this computer's own Frame Atlas page gets in — see `core.py`), `FA_QUIT_FILE`, `FA_WINDOW`. Server binds to `127.0.0.1:8080`. Logs: `~/FrameAtlas/launcher.log` (launcher) and `~/FrameAtlas/frame-atlas.log` (app).
+
+**What no longer works without a website:** public share links and invites for friends, and the browser clipper unless it's pointed at `http://localhost:8080` (untested).
 
 ---
 
@@ -83,7 +100,7 @@ starting point for next session.
 | SQLite | Database | A single file that stores all images, tags, and metadata |
 | Google Drive API | Image source | Pulls images from Ryan's Drive folder |
 | Gemini AI | Auto-tagging | Reads each image and writes cinematography tags |
-| Railway | Hosting | Keeps the app running on the internet 24/7 |
+| pywebview | App window | Shows Frame Atlas in its own window instead of a browser tab |
 
 ---
 
@@ -91,7 +108,9 @@ starting point for next session.
 
 ```
 frame-atlas/
+├── local/                  # Running on Ryan's computers: launcher, publish script, Mac app builder, Windows .bat (V96–V98)
 ├── backend/
+│   ├── routes_local.py     # Local mode only: the Quit button, Google sign-in handoff to the real browser (V97/V98)
 │   ├── app.py              # ~230 lines (Phase 3 done, V91): app object + config, login-gate registration, blueprint registration, /api/health + /api/config, React catch-all, ONE startup sequence. Its docstring is the backend map
 │   ├── core.py             # get_db/db_path, favorite_col, tag normalisation, taxonomy maps, Gemini constants (V70; favorite_col V73); login gate + admin_required + RUNNING_LOCALLY (V83); _scope_ids_to_user (V85)
 │   ├── routes_auth.py      # Blueprint: setup, login/logout, register, forgot/reset password, invite codes, /api/auth/me (V83)
@@ -141,8 +160,7 @@ frame-atlas/
 These are hard-won lessons from debugging. Don't second-guess them.
 
 **Database**
-- SQLite lives at `/app/data/library.db` on Railway's persistent volume
-- Volume is mounted at `/app/data` — NOT `/app` (mounting at `/app` would wipe the compiled frontend)
+- The library is `library.db` in Drive `Frame Atlas/Library Data`; the running app uses a copy at `~/FrameAtlas/data/library.db` (see Running Locally). The `/app/data` path in `core.py` and the notes about Railway's volume below are history from when it was hosted
 - **`backend/library.db` was tracked by git until V44/Day 26**, now untracked and gitignored (`*.db`/`*.db-journal`/`*.db-wal`/`*.db-shm`). Checked before removing it: 0 bytes in its only commit, so no real library data was ever actually in git history — but a real one would have put every photo's tags and every user row into git permanently, which is why this needed fixing even though it happened to be harmless in practice
 - **Automatic monthly backup (V27), rewritten to run entirely in RAM (V35).** `run_db_backup()` used to write a full temporary copy of the database to `/app/data` before uploading it — but that volume is only 434MB total, so there's rarely room for both the live DB and a temp copy at once (the DB itself was 283MB). A copy dying partway left the scratch file behind, silently eating whatever space was left — this is what crashed the app on July 31, 2026, and was very likely also breaking Select Mode's bulk deletes around the same time (a delete's own DB write needs a little headroom too). Now uses Python 3.11's `Connection.serialize()` — the backup is built via SQLite's own `backup()` API into an in-memory connection, then pulled out as bytes. Nothing touches disk that needs cleaning up
 - **Indexes (V43/Day 25).** There were zero anywhere in the database before this — every search, autocomplete keystroke, and tag lookup was a full table scan. Invisible at a few thousand images but grows in a straight line, and autocomplete fires on every keystroke. `init_db()` now runs 5 `CREATE INDEX IF NOT EXISTS` statements on every boot (idempotent, so no self-disabling flag needed like the phash/palette backfills): `images(user_id)`, `tags(image_id)`, `tags(value, image_id)` (the AND-filter subquery every search/select-all/removal-preview runs), `tags(user_id, value)` (autocomplete), `tags(category, value)` (removal preview / bulk-remove)
@@ -365,7 +383,7 @@ These are hard-won lessons from debugging. Don't second-guess them.
 
 **Server**
 - App runs on port `8080`
-- Railway domain is pointed at port `8080` in Settings → Networking
+- (Hosted on Railway until Dec 2026; the `Dockerfile` and `railway.toml` are unused leftovers)
 - **`Dockerfile` sets `ENV PYTHONUNBUFFERED=1` (V44/Day 26).** Without it, Python block-buffers stdout whenever it isn't attached to a real terminal — which is always true in a container — so every `print()` after boot (`[tagging]`, `[auth]`, `[crypto]`, `[drive]`, `[migration]` …) sat in a buffer and was **lost outright** if the process restarted or crashed before the buffer filled. Confirmed directly: with this unset, a whole local session's worth of activity produced zero log lines beyond startup. This is very likely part of why the V27 crop failure stayed invisible for weeks, and it made the V44 except:pass audit below pointless on arrival — logging what an error handler discards doesn't help if the log line never reaches Railway. Startup-time `print()`s and werkzeug's own request-log lines were unaffected (different code path); this only ever hid output from `app.py`'s own logging after boot
 - **`except: pass` audit (V44/Day 26).** The build timeline's own count of "13" was wrong — the real number was **16**. 13 are `init_db()`'s column-migration blocks, silent on purpose for the routine case (column already exists on every boot after the first); `_is_duplicate_column_error()` now tells that case apart from a genuinely unexpected one (disk full, locked DB) so only the unexpected case logs, keeping normal boots quiet. 3 were outside `init_db()` and genuinely silent: the tagging worker's failure to even mark an image `tagging_status='failed'`, and Drive's error-reason JSON parse — both now log. The 16th (aspect-ratio query parsing, `ar_query_labels()`) was deliberately left silent: verified unreachable (the regex only ever captures digit strings, and the zero-guard runs before the division), and it runs on every autocomplete keystroke — logging it would be pure noise for something that can't happen
 
@@ -381,11 +399,11 @@ These are hard-won lessons from debugging. Don't second-guess them.
 - Re-tagging an image wipes only AI-written tags (`clear_ai_tags()`); manual categories in `MANUAL_TAG_CATEGORIES` (`my_work`, `misc`) always survive. `my_work` (V15) is Ryan's own-projects category (gaffed / DP'd / photographed) — human-applied only, never in the Gemini prompt
 - **Friends' keys are encrypted at rest (V44/Day 26).** `users.gemini_api_key` used to be plain readable text — a leaked `library.db` (the monthly Drive backup, any local copy) meant usable keys billing to a friend's own Google account. Now Fernet-encrypted (`cryptography` package) with the cipher key in its own Railway var, `FA_ENCRYPTION_KEY` — deliberately NOT derived from `FLASK_SECRET_KEY`, since one secret protecting two unrelated things means rotating either one for its own reason silently breaks the other. Stored values carry an `enc:v1:` prefix so encrypted and legacy-plaintext rows are always distinguishable — no migration pass: a plaintext key just reads as-is and re-encrypts the next time it's saved. `encrypt_secret()`/`decrypt_secret()`/`set_user_gemini_key()`/`get_user_gemini_key()` are the only functions allowed to touch the column directly (moved to `backend/gemini.py` in V72/Day 30 — call sites in `app.py` are qualified as `gemini.…`). Missing `FA_ENCRYPTION_KEY` degrades to plaintext storage (logs a warning, never crashes); a wrong or corrupted key decrypts to `None`, never to raw ciphertext — which would otherwise get sent to Google as an API key and fail in a confusing way
 
-**Environment Variables on Railway**
-- To confirm a variable is actually set, use the Railway Console tab and run: `echo $VARIABLE_NAME`
-- JSON credentials must be single-line when pasting. Generate with: `cat key.json | python3 -c "import json,sys; print(json.dumps(json.load(sys.stdin)))"`
-- Never paste variables with surrounding quotes — they break silently
-- `FLASK_SECRET_KEY` MUST be set (Day 14) — it signs login session cookies. Without it, Flask falls back to a random value generated fresh on every boot, which logs everyone out on every single deploy.
+**Environment variables (keys)**
+- Live in `Frame Atlas/Library Data/frame-atlas.env` in Drive, one `NAME=value` per line, no surrounding quotes. The launcher loads them
+- `GOOGLE_DRIVE_CREDENTIALS` is single-line JSON
+- `FLASK_SECRET_KEY` signs session cookies; `FA_ENCRYPTION_KEY` encrypts saved Gemini keys
+- Wherever notes below say "set on Railway" or "check Railway logs", use this file and `~/FrameAtlas/frame-atlas.log`
 
 **Auth (Day 14 / V13)**
 - Whole app is login-gated (`before_request` in app.py) except `/api/health`, `/api/auth/login`, `/api/auth/register`, `/api/auth/me`, `/api/setup`, `/api/setup/status`, and public `/api/share/<token>` links
@@ -617,9 +635,7 @@ The short version: dark cinematic UI, warm gold accent (`#D9A441`), Manrope font
 
 ## Infrastructure Roadmap
 
-Railway (now) → Fly.io (Day 16, saves ~$60/year) → Self-hosted Ugreen NAS via Docker + Tailscale (future, $0/month)
-
-Migration to NAS only requires one script to remap Drive file IDs to local filenames in SQLite. All tags and metadata stay intact.
+Done: moved off Railway to running locally (Dec 2026, $0/month). Possible later: host it on the Ugreen NAS with Tailscale so both computers (and a phone) share one running copy.
 
 ---
 
