@@ -1,23 +1,23 @@
 #!/usr/bin/env python3
 """Frame Atlas — local launcher (Mac + Windows), replacing Railway.
 
-Lives in Google Drive at  Frame Atlas/App/  next to a copy of backend/.
+Lives in Dropbox at  Frame Atlas/App/  next to a copy of backend/.
 The library's master database lives at  Frame Atlas/Library Data/library.db.
 
-Why it copies the database instead of running it straight out of Drive:
-SQLite needs real file locking and whole-file writes, and Google Drive for
+Why it copies the database instead of running it straight out of Dropbox:
+SQLite needs real file locking and whole-file writes, and Dropbox for
 desktop gives neither — it can upload a half-written file, or hand the app an
 old one mid-sync. So:
 
-  open  -> copy library.db from Drive to ~/FrameAtlas/data on this computer
+  open  -> copy library.db from Dropbox to ~/FrameAtlas/data on this computer
   run   -> the app works on that local copy (fast, safe)
-  every 10 minutes, and on quit -> save a consistent snapshot back to Drive
+  every 10 minutes, and on quit -> save a consistent snapshot back to Dropbox
 
 library.db.in-use.txt in Library Data says which computer has it open, so the
 other computer warns before opening a stale copy. library.db.saved.json holds a
-fingerprint of the last save, so this computer can tell (a) whether Drive has
+fingerprint of the last save, so this computer can tell (a) whether Dropbox has
 finished downloading the newest copy and (b) whether the other computer saved
-over Drive while this one had unsaved changes (then nothing is overwritten: the
+over Dropbox while this one had unsaved changes (then nothing is overwritten: the
 unsaved copy is kept as its own file in Library Data).
 
 Standard library only, so it runs with any Python 3. The app itself runs in a
@@ -44,7 +44,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 BACKEND = os.path.join(APP_DIR, 'backend')
 LIB_DIR = os.environ.get('FA_LIBRARY_DIR') or os.path.join(os.path.dirname(APP_DIR), 'Library Data')
-DRIVE_DB = os.path.join(LIB_DIR, 'library.db')
+CLOUD_DB = os.path.join(LIB_DIR, 'library.db')
 SIDECAR = os.path.join(LIB_DIR, 'library.db.saved.json')
 LOCK = os.path.join(LIB_DIR, 'library.db.in-use.txt')
 ENV_FILE = os.path.join(LIB_DIR, 'frame-atlas.env')
@@ -195,7 +195,7 @@ def load_env():
     env = {}
     if not os.path.exists(ENV_FILE):
         say(f'Note: no settings file at {ENV_FILE}')
-        say('      Browsing works, but Drive sync, full-size photos and auto-tagging will not.')
+        say('      Browsing works, but auto-tagging will not.')
         return env
     with open(ENV_FILE, encoding='utf-8-sig') as f:
         for line in f:
@@ -214,7 +214,7 @@ def load_env():
     return env
 
 
-# ── the library: Drive <-> this computer ────────────────────────────────────
+# ── the library: Dropbox <-> this computer ────────────────────────────────────
 
 def state():
     return read_json(STATE) or {}
@@ -222,7 +222,7 @@ def state():
 
 def save_to_drive(reason=''):
     """Snapshot the local database (consistent even while the app is running,
-    via SQLite's own backup API) and put it in Drive. Skips if unchanged."""
+    via SQLite's own backup API) and put it in Dropbox. Skips if unchanged."""
     with _save_lock:
         if not os.path.exists(LOCAL_DB):
             return
@@ -241,20 +241,20 @@ def save_to_drive(reason=''):
             dst.close()
             src.close()
         if not quick_check(snap):
-            say('!! The snapshot failed its integrity check — NOT saved to Drive. Your local copy is untouched.')
+            say('!! The snapshot failed its integrity check — NOT saved to Dropbox. Your local copy is untouched.')
             return
         digest = sha256(snap)
         if digest != st.get('base_sha'):
-            # Noted BEFORE Drive is touched: if this process is killed right
+            # Noted BEFORE Dropbox is touched: if this process is killed right
             # after uploading, the next launch still knows that save was ours.
             st['pending_sha'] = digest
             write_json(STATE, st)
-            staging = DRIVE_DB + '.uploading'
+            staging = CLOUD_DB + '.uploading'
             shutil.copyfile(snap, staging)
-            os.replace(staging, DRIVE_DB)
+            os.replace(staging, CLOUD_DB)
             write_json(SIDECAR, {'sha256': digest, 'size': os.path.getsize(snap),
                                  'saved_by': MACHINE, 'saved_at': datetime.now().isoformat(timespec='seconds')})
-            say(f'Saved library to Google Drive{(" (" + reason + ")") if reason else ""} at {datetime.now():%H:%M}.')
+            say(f'Saved library to Dropbox{(" (" + reason + ")") if reason else ""} at {datetime.now():%H:%M}.')
         os.remove(snap)
         st.update(base_sha=digest, saved_counter=counter, force_save=False, pending_sha=None)
         write_json(STATE, st)
@@ -265,22 +265,22 @@ def download_from_drive():
     expected = side.get('sha256')
     tmp = os.path.join(DATA, 'download.tmp')
     for attempt in range(60):
-        shutil.copyfile(DRIVE_DB, tmp)
+        shutil.copyfile(CLOUD_DB, tmp)
         digest = sha256(tmp)
         if not expected or digest == expected:
             break
         if attempt == 0:
-            say(f"Waiting for Google Drive to finish syncing the copy {side.get('saved_by', 'the other computer')} "
+            say(f"Waiting for Dropbox to finish syncing the copy {side.get('saved_by', 'the other computer')} "
                 f"saved at {side.get('saved_at', '?')}...")
         time.sleep(10)
         side = read_json(SIDECAR) or {}
         expected = side.get('sha256')
     else:
         os.remove(tmp)
-        fail('Drive still has an older copy than the last save. Open Google Drive, let it finish syncing, then try again.')
+        fail('Dropbox still has an older copy than the last save. Open Dropbox, let it finish syncing, then try again.')
     if not quick_check(tmp):
         os.remove(tmp)
-        fail('The library in Drive failed its integrity check. Nothing was changed. Restore one of the backups in Library Data.')
+        fail('The library in Dropbox failed its integrity check. Nothing was changed. Restore one of the backups in Library Data.')
     remove_local_journals()
     os.replace(tmp, LOCAL_DB)
     write_json(STATE, {'base_sha': digest, 'saved_counter': change_counter(LOCAL_DB), 'dirty': False})
@@ -289,12 +289,12 @@ def download_from_drive():
 def open_library():
     os.makedirs(DATA, exist_ok=True)
     if not os.path.isdir(LIB_DIR):
-        fail(f'Cannot find the Library Data folder:\n{LIB_DIR}\nIs Google Drive running and signed in?')
+        fail(f'Cannot find the Library Data folder:\n{LIB_DIR}\nIs Dropbox running and signed in?')
 
     lock = read_json(LOCK)
     if lock and lock.get('machine') != MACHINE:
         if not confirm(f"Frame Atlas looks OPEN on {lock.get('machine')} (since {lock.get('since')}).\n"
-                       'Quit it there first and let Google Drive finish syncing. Only open anyway if '
+                       'Quit it there first and let Dropbox finish syncing. Only open anyway if '
                        'you are sure that computer is off or Frame Atlas is closed there.'):
             sys.exit(0)
 
@@ -304,7 +304,7 @@ def open_library():
                and (st.get('force_save') or change_counter(LOCAL_DB) != st.get('saved_counter')))
     if unsaved:
         if side.get('sha256') in (None, st.get('base_sha'), st.get('pending_sha')):
-            say('Last session on this computer ended before its final save. Saving those changes to Drive now...')
+            say('Last session on this computer ended before its final save. Saving those changes to Dropbox now...')
             st['force_save'] = True
             write_json(STATE, st)
             save_to_drive('recovered')
@@ -314,17 +314,17 @@ def open_library():
         alert('This computer had unsaved changes, but a newer library was saved since. '
               f'Using the newer one. This computer\'s version was kept as:\n{keep}')
 
-    if os.path.exists(DRIVE_DB):
-        say('Opening the library from Google Drive...')
+    if os.path.exists(CLOUD_DB):
+        say('Opening the library from Dropbox...')
         download_from_drive()
     elif os.path.exists(LOCAL_DB):
-        say('No library in Drive yet — saving this computer\'s copy there.')
+        say('No library in Dropbox yet — saving this computer\'s copy there.')
         st = state()
         st['force_save'] = True
         write_json(STATE, st)
         save_to_drive('first save')
     else:
-        fail(f'No library found at {DRIVE_DB}')
+        fail(f'No library found at {CLOUD_DB}')
 
 
 def mark_open():
@@ -353,9 +353,40 @@ def healthy():
         return False
 
 
+def photo_folder():
+    """V99: `Library Data/photos-folder.txt` names the photo folder inside
+    Dropbox. Without that file the photos are in Google Drive, as before."""
+    pointer = os.path.join(LIB_DIR, 'photos-folder.txt')
+    if not os.path.exists(pointer):
+        return None
+    with open(pointer, encoding='utf-8-sig') as f:
+        inside = f.read().strip()
+    base = os.environ.get('FA_DROPBOX_ROOT') or dropbox_root()
+    path = os.path.join(base, *inside.split('/')) if base else None
+    if not path or not os.path.isdir(path):
+        fail(f'Cannot find your photos in Dropbox ({inside}).\n'
+             'Is Dropbox installed, signed in and finished syncing on this computer?')
+    return path
+
+
+def dropbox_root():
+    candidates = [os.path.expanduser('~/.dropbox/info.json')]
+    candidates += [os.path.join(os.environ[v], 'Dropbox', 'info.json')
+                   for v in ('APPDATA', 'LOCALAPPDATA') if os.environ.get(v)]
+    for path in candidates:
+        info = read_json(path) or {}
+        account = info.get('personal') or info.get('business')
+        if account and account.get('path'):
+            return account['path']
+    return None
+
+
 def start_app():
     env = {k: v for k, v in os.environ.items() if not k.startswith(('FA_', 'GOOGLE_', 'GEMINI_', 'FLASK_'))}
     env.update(load_env())
+    photos = photo_folder()
+    if photos:
+        env['FA_PHOTOS_DIR'] = photos
     if USE_WINDOW:
         env['FA_WINDOW'] = '1'
     env.update(FA_DB_PATH=LOCAL_DB, FA_AUTO_LOGIN='1', FA_QUIT_FILE=QUIT_FILE, PYTHONUNBUFFERED='1', PYTHONDONTWRITEBYTECODE='1')
@@ -460,7 +491,7 @@ def may_quit():
 
 
 def open_session():
-    """Library from Drive -> this computer, then start the app. Returns it."""
+    """Library from Dropbox -> this computer, then start the app. Returns it."""
     open_library()
     mark_open()
     if os.path.exists(QUIT_FILE):
@@ -486,17 +517,17 @@ def open_session():
 
 
 def close_session(proc, stop):
-    """Stop the app and save to Drive. Returns True if the save worked."""
+    """Stop the app and save to Dropbox. Returns True if the save worked."""
     stop.set()
-    say('Closing Frame Atlas and saving your library to Google Drive...')
+    say('Closing Frame Atlas and saving your library to Dropbox...')
     stop_app(proc)
     try:
         save_to_drive('on quit')
         mark_closed()
-        say('Done. Wait for Google Drive to finish syncing before opening Frame Atlas on the other computer.')
+        say('Done. Wait for Dropbox to finish syncing before opening Frame Atlas on the other computer.')
         return True
     except Exception as e:
-        alert(f'The final save to Google Drive failed ({e}). Your changes are safe on this computer '
+        alert(f'The final save to Dropbox failed ({e}). Your changes are safe on this computer '
               'and will be saved the next time you open Frame Atlas here.')
         return False
 
@@ -525,7 +556,7 @@ def allow_fullscreen(window):
 
 def run_window(webview, after_load=None):
     """The window opens at once; closing it (red button, Cmd+Q, or Quit) saves
-    the library to Drive and then quits completely."""
+    the library to Dropbox and then quits completely."""
     webview.settings['ALLOW_DOWNLOADS'] = True
     window = webview.create_window('Frame Atlas', html=splash('Opening your library…'), width=1440, height=900,
                                    min_size=(900, 600), background_color='#141416', text_select=True)
@@ -550,7 +581,7 @@ def run_window(webview, after_load=None):
             if after_load:
                 threading.Thread(target=after_load, args=(window,), daemon=True).start()
             wait_for_quit(proc, closing)
-            window.load_html(splash('Saving your library to Google Drive…'))
+            window.load_html(splash('Saving your library to Dropbox…'))
             close_session(proc, stop)
             if os.path.exists(QUIT_FILE):
                 os.remove(QUIT_FILE)

@@ -4218,3 +4218,21 @@ Set up and test on the PC.
 - Tested on Mac with a scratch library: all three ways of quitting; 46 Python tests green.
 - Ryan confirmed by hand: download, PDF export, drag-and-drop upload, presentation mode. Google
   connect is not tried yet. The Windows PC is untested.
+
+---
+
+## 2026-12-08 — V99: everything moved from Google Drive to Dropbox
+
+- Why: Dropbox photo links embed in Obsidian; Drive links don't. Program, library and photos now all
+  live in `Dropbox/Frame Atlas`.
+- `backend/local_drive.py` stands in for Google Drive on a local folder, so sync, upload, crop,
+  delete and backup code is unchanged. Old file IDs are kept, so tags and decks stayed attached.
+- New "Copy for Obsidian" button (via `rclone link`). One link survives cropping and deleting.
+- Mover: all 2,913 entries accounted for (1 was already missing from Drive and is kept as its 800px
+  preview). 5 PNGs with corrupted text labels repaired and 1 HEIC converted; originals in `_Removed`.
+- Fixed an old sync bug: another account's file in the folder left the database locked and failed
+  the photos after it.
+- Ryan confirmed on the Mac that everything works and made the folder available offline.
+- Debt: Google Drive code paths remain (unused when `FA_PHOTOS_DIR` is set); `images.drive_file_id`
+  keeps its old name. One photo (`cropped_cropped_IMG_4845.png`) still fails auto-tagging.
+- Next: set up and test on the Windows PC with `Dropbox/Frame Atlas/Frame Atlas - PC handoff.md`.

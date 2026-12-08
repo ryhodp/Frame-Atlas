@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '../AuthContext'
 import { useOfflineCache } from '../hooks/useOfflineCache'
 import { error, onSurfaceFaint, onSurfaceMuted, onSurfaceWarm, onSurfaceWarmFaint, outlineVariant, primaryDim, surfaceContainerLow, tertiary, white, withAlpha } from '../theme'
+import { usePhotoFolder } from '../components/QuitButton'
 
 function formatSpendPeriod() {
   const now = new Date()
@@ -15,6 +16,7 @@ export default function SettingsPage() {
   const { user, isAdmin } = useAuth()
   const [spend, setSpend] = useState(null)     // {cost_usd, ...} or null while loading
   const [spendError, setSpendError] = useState('')
+  const photoFolder = usePhotoFolder()
   const [googleStatus, setGoogleStatus] = useState(null) // null = loading, true = connected, false = not connected
   const [disconnecting, setDisconnecting] = useState(false)
   const cache = useOfflineCache()
@@ -206,7 +208,7 @@ export default function SettingsPage() {
         </div>
       )}
 
-      {isAdmin && (
+      {isAdmin && !photoFolder && (
         <div style={{ background: surfaceContainerLow, border: `1px solid ${outlineVariant}`, borderRadius: '12px', padding: '20px', marginBottom: '16px' }}>
           <div style={{ fontSize: '9.5px', fontWeight: 600, letterSpacing: '0.1em', color: onSurfaceFaint, marginBottom: '16px' }}>
             GOOGLE CONNECTION
@@ -276,7 +278,7 @@ export default function SettingsPage() {
             <p style={{ fontSize: '12.5px', color: onSurfaceMuted, margin: '0 0 12px', lineHeight: 1.5 }}>
               No backup yet — the first one runs automatically within a day, then
               once a month after that. Your tags, decks, and bookmarks live only
-              in this database (the photos themselves stay safe on Drive either way).
+              in this database (the photos themselves stay safe in your photo folder either way).
             </p>
           ) : (
             <div style={{ marginBottom: '12px' }}>
@@ -286,7 +288,7 @@ export default function SettingsPage() {
                 </span>
               </p>
               <p style={{ fontSize: '12px', color: onSurfaceFaint, margin: 0, lineHeight: 1.5 }}>
-                Keeping the newest {keepCount} of {backups.length}, saved to a "_Backups" folder in Drive. Runs automatically once a month.
+                Keeping the newest {keepCount} of {backups.length}, saved to a "_Backups" folder with your photos. Runs automatically once a month.
               </p>
             </div>
           )}

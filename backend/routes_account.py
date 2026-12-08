@@ -105,6 +105,8 @@ def auth_status():
     """Day 8: admin-only (upload sign-in). Day 14 Stage 2: generalized to
     whoever's logged in, since every user now connects their own Google
     account — session['user_id'] instead of a hardcoded 1."""
+    if drive.local_drive.enabled():
+        return jsonify({'signed_in': True})  # a folder needs no sign-in (V99)
     conn = get_db()
     c = conn.cursor()
     c.execute('SELECT google_oauth_token FROM users WHERE id = ?', (session['user_id'],))

@@ -144,7 +144,7 @@ export default function DuplicateReview({ onClose, onImageDeleted, onResync, ini
                 ? 'Scanning library for matching images…'
                 : groups.length === 0
                   ? 'No duplicates found'
-                  : `${groups.length} group${groups.length > 1 ? 's' : ''} of matching images — deleting moves the file to _Removed in Drive (recoverable)`}
+                  : `${groups.length} group${groups.length > 1 ? 's' : ''} of matching images — deleting moves the file to _Removed (recoverable)`}
             </div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>

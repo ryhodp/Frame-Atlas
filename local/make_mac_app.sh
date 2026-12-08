@@ -1,10 +1,10 @@
 #!/bin/bash
 # Builds the "Frame Atlas" app icon on this Mac's Desktop. Opening it runs the
-# launcher in Google Drive; Frame Atlas opens in its own window. Run once per Mac.
+# launcher in Dropbox; Frame Atlas opens in its own window. Run once per Mac.
 #   bash local/make_mac_app.sh [where-to-put-it]
 set -euo pipefail
 APP="${1:-$HOME/Desktop}/Frame Atlas.app"
-LAUNCHER="$(ls -d "$HOME"/Library/CloudStorage/GoogleDrive-*/"My Drive/Frame Atlas/App" | head -1)/frameatlas_launcher.py"
+LAUNCHER="$HOME/Library/CloudStorage/Dropbox/Frame Atlas/App/frameatlas_launcher.py"
 PY="$HOME/FrameAtlas/venv/bin/python"
 BREW_PY="$(command -v python3.12)"
 if [ ! -x "$PY" ]; then "$BREW_PY" -m venv "$HOME/FrameAtlas/venv"; fi

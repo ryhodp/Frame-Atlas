@@ -525,9 +525,9 @@ export default function Home() {
                 onClick={sync.startSync}
                 disabled={sync.running}
                 title={
-                  sync.syncing ? 'Syncing from Google Drive…'
+                  sync.syncing ? 'Syncing your photo folder…'
                   : sync.tagging ? 'Tagging new photos…'
-                  : 'Sync photos from Google Drive (runs in background)'
+                  : 'Sync your photo folder (runs in background)'
                 }
                 style={{
                   display: 'flex', alignItems: 'center', gap: '7px',

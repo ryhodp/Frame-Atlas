@@ -126,6 +126,11 @@ def sync_folder_worker(folder_id, user_id):
         # Files this user deleted from their library — never re-import (V17)
         c.execute('SELECT drive_file_id FROM sync_exclusions WHERE user_id = ?', (user_id,))
         existing_ids |= set(row[0] for row in c.fetchall())
+        # V99: a file ID can only belong to one row, whoever owns it. Trying to
+        # import another account's file failed and left the database locked,
+        # so the photos after it failed too.
+        c.execute('SELECT drive_file_id FROM images')
+        existing_ids |= set(row[0] for row in c.fetchall())
         conn.close()
 
         new_count = 0

@@ -71,18 +71,20 @@ starting point for next session.
 
 ---
 
-## Running Locally (V96–V98) — read this before changing or shipping anything
+## Running Locally (V96–V99) — read this before changing or shipping anything
 
-**What lives where, in Google Drive > `Frame Atlas`:**
+**Everything lives in Dropbox > `Frame Atlas`** (since V99, Dec 8 2026; Google Drive is no longer used and its old `Frame Atlas` folder is a frozen fallback):
 - `App/` — the program both computers run (a published copy of `backend/` + the launcher)
-- `Library Data/library.db` — the live library. `frame-atlas.env` beside it holds the keys; never print or commit its values. The `library-backup-*.db.gz` files are old backups — don't delete them
-- `Inspiration Images/` — the photos
+- `Library Data/library.db` — the live library. `frame-atlas.env` beside it holds the keys; never print or commit its values. `photos-folder.txt` names the photo folder relative to Dropbox. The `library-backup-*.db.gz` files are old backups — don't delete them
+- `Inspiration Images/` — the photos (`_Removed/`, `_Backups/` inside)
 
-**Shipping a code change:** edit the repo, run the tests, then `bash local/publish_app.sh` (builds the frontend and copies everything to Drive `App/`). **A change is not live until this is run**, and Ryan has to quit and reopen the app to see it. Commit/push is separate.
+**Photo storage (V99, `backend/local_drive.py`):** when `FA_PHOTOS_DIR` is set (the launcher sets it from `photos-folder.txt`), `drive.get_drive_service()` returns a stand-in that does the same calls on that folder, so sync/upload/crop/delete/backup code is unchanged. `images.drive_file_id` keeps its old Google ID; the `local_files` table maps IDs to paths (renames are followed by checksum). Listing refuses to proceed if many library files are missing (Dropbox still downloading) so sync can't wipe tags. "Copy for Obsidian" uses `rclone link` (remote `dropbox:`). Test: `scripts/test_photo_folder_locally.py`. The one-off mover is `local/move_photos_to_dropbox.py`. The Google Drive notes further down describe the old hosted setup.
 
-**How a session works (`local/frameatlas_launcher.py`):** copy `library.db` from Drive to `~/FrameAtlas/data/` → run the app on that local copy (SQLite is unsafe to run straight out of Drive) → save back to Drive every 10 minutes and on quit. `library.db.saved.json` fingerprints the last save; `library.db.in-use.txt` says which computer has it open. If the other computer saved over unsaved local changes, those are kept as `library-unsaved-*.db`. One computer at a time.
+**Shipping a code change:** edit the repo, run the tests, then `bash local/publish_app.sh` (builds the frontend and copies everything to Dropbox `App/`). **A change is not live until this is run**, and Ryan has to quit and reopen the app to see it. Commit/push is separate.
 
-**The window (pywebview, `local/requirements-local.txt`):** closing it, Cmd+Q or the Quit button saves, then quits completely. Falls back to the web browser if the window library fails. Google sign-in opens the normal browser. On the Mac, `local/make_mac_app.sh` builds the Desktop app (a tiny compiled launcher so the Dock says "Frame Atlas"); don't `codesign` the bundle — the Desktop's iCloud attributes make it fail. On Windows: `Start Frame Atlas (Windows).bat` in Drive `App/`, with Python 3.12 installed (**not yet tested on the PC**).
+**How a session works (`local/frameatlas_launcher.py`):** copy `library.db` from Dropbox to `~/FrameAtlas/data/` → run the app on that local copy (SQLite is unsafe to run straight out of Dropbox) → save back to Dropbox every 10 minutes and on quit. `library.db.saved.json` fingerprints the last save; `library.db.in-use.txt` says which computer has it open. If the other computer saved over unsaved local changes, those are kept as `library-unsaved-*.db`. One computer at a time.
+
+**The window (pywebview, `local/requirements-local.txt`):** closing it, Cmd+Q or the Quit button saves, then quits completely. Falls back to the web browser if the window library fails. Google sign-in opens the normal browser. On the Mac, `local/make_mac_app.sh` builds the Desktop app (a tiny compiled launcher so the Dock says "Frame Atlas"); don't `codesign` the bundle — the Desktop's iCloud attributes make it fail. On Windows: `Start Frame Atlas (Windows).bat` in Dropbox `App/`, with Python 3.12 installed (**not yet tested on the PC**).
 
 **Local-only switches:** the launcher sets `FA_AUTO_LOGIN=1` (no password; only this computer's own Frame Atlas page gets in — see `core.py`), `FA_QUIT_FILE`, `FA_WINDOW`. Server binds to `127.0.0.1:8080`. Logs: `~/FrameAtlas/launcher.log` (launcher) and `~/FrameAtlas/frame-atlas.log` (app).
 

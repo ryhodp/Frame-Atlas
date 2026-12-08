@@ -1308,7 +1308,7 @@ export default function CropModal({ images, onClose, onImageCropped }) {
             </div>
           )}
           <div style={{ fontSize: '11.5px', color: onSurfaceFaint }}>
-            Downloading, cropping, and swapping each file in Drive — a few seconds per image.
+            Downloading, cropping, and swapping each file — a few seconds per image.
           </div>
         </CenterScreen>
       )}

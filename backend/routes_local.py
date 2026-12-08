@@ -7,12 +7,13 @@ routes behave as if local mode doesn't exist.
 import os
 import webbrowser
 
-from flask import Blueprint, jsonify, redirect, request
+from flask import Blueprint, jsonify, redirect, request, session
 
 import crop
+import local_drive
 import sync
 import tagging
-from core import _auto_login_allowed
+from core import _auto_login_allowed, get_db
 
 bp = Blueprint('local', __name__)
 
@@ -47,7 +48,27 @@ def google_sign_in_in_real_browser():
 
 @bp.route('/api/local', methods=['GET'])
 def local_status():
-    return jsonify({'local': bool(_quit_file())})
+    return jsonify({'local': bool(_quit_file()), 'photo_folder': local_drive.enabled()})
+
+
+@bp.route('/api/images/<int:image_id>/obsidian-link', methods=['POST'])
+def obsidian_link(image_id):
+    """V99: put a Dropbox embed for this photo on this computer's clipboard."""
+    if not (local_drive.enabled() and _auto_login_allowed()):
+        return jsonify({'error': 'not_local'}), 404
+    conn = get_db()
+    row = conn.execute('SELECT drive_file_id FROM images WHERE id = ? AND user_id = ?',
+                       (image_id, session['user_id'])).fetchone()
+    conn.close()
+    if not row:
+        return jsonify({'error': 'Image not found'}), 404
+    try:
+        markdown = f"![300]({local_drive.share_link(row['drive_file_id'])})"
+        local_drive.copy_to_clipboard(markdown)
+    except Exception as e:
+        print(f'[obsidian] link for image {image_id} failed: {e}')
+        return jsonify({'error': str(e)}), 500
+    return jsonify({'markdown': markdown})
 
 
 @bp.route('/api/local/quit', methods=['POST'])

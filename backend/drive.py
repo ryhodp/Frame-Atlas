@@ -33,9 +33,13 @@ from googleapiclient.http import MediaIoBaseDownload
 from googleapiclient.errors import HttpError
 
 from core import get_db
+import local_drive
 
 
 def get_drive_service():
+    # V99: photos in a folder on this computer (Dropbox) instead of Google Drive.
+    if local_drive.enabled():
+        return local_drive.service()
     creds_json = os.environ.get('GOOGLE_DRIVE_CREDENTIALS')
     if not creds_json:
         raise ValueError("GOOGLE_DRIVE_CREDENTIALS environment variable not set")
@@ -168,6 +172,8 @@ def get_user_credentials(user_id):
 def get_user_drive_service(user_id):
     """Drive client acting as the given signed-in user. Returns None if that
     user hasn't connected Google yet."""
+    if local_drive.enabled():
+        return local_drive.service()
     creds = get_user_credentials(user_id)
     return build('drive', 'v3', credentials=creds) if creds else None
 

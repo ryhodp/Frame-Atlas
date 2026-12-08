@@ -990,7 +990,7 @@ export default function TagModeBar({
                   Any other filmography field on those images stays as it already is.</>
               : confirm.kind === 'filmography-clear'
               ? <>Clear filmography from <strong>{count}</strong> image{count === 1 ? '' : 's'}?</>
-              : <>Delete <strong>{count}</strong> photo{count === 1 ? '' : 's'}? Moved to Drive's _Removed folder.</>
+              : <>Delete <strong>{count}</strong> photo{count === 1 ? '' : 's'}? Moved to the _Removed folder.</>
           }
           confirmLabel={
             confirm.kind === 'apply' ? 'Apply'

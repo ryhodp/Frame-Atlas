@@ -124,7 +124,7 @@ export default function SelectModeHeader({
       {count > 0 && (
         <button
           onClick={onDelete}
-          title="Move the selected photos to Drive's _Removed folder and remove them from Frame Atlas"
+          title="Move the selected photos to the _Removed folder and remove them from Frame Atlas"
           style={{
             background: withAlpha(error,0.14),
             border: `1px solid ${withAlpha(error,0.5)}`,

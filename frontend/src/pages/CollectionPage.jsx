@@ -230,7 +230,7 @@ export default function CollectionPage({ view }) {
   const handleBulkDeleteClick = () => {
     const ids = Array.from(selectedIds);
     if (ids.length === 0) return;
-    if (!window.confirm(`Delete ${ids.length} photo${ids.length === 1 ? '' : 's'}? They'll be moved to Drive's _Removed folder.`)) return;
+    if (!window.confirm(`Delete ${ids.length} photo${ids.length === 1 ? '' : 's'}? They'll be moved to the _Removed folder.`)) return;
 
     // Optimistically update UI
     handleBulkDeleted(ids);

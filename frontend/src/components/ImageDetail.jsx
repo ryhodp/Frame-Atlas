@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { useFilmAutocomplete } from '../hooks/useFilmAutocomplete';
 import { useToast } from '../ToastContext';
+import { usePhotoFolder } from './QuitButton';
 import CompositionOverlay, { OVERLAY_MODES, OVERLAY_LABELS, OVERLAY_ROTATABLE } from './CompositionOverlay';
 import { fetchDecks, addImagesToDeck, createDeckWithImages, describeAddResult } from '../deckAdd';
 import { PAGE_BG, accentBlue, accentVioletLight, black, danger, onPrimary, onSurface, onSurfaceFaint, onSurfaceMuted, onSurfaceWarm, outline, outlineVariant, primary, primaryDim, surfaceBright, surfaceContainerDark, surfaceContainerHigh, surfaceContainerLowestAlt, surfaceContainerWarmDark, tertiary, warning, white, withAlpha } from '../theme';
@@ -32,6 +33,22 @@ const CAT_ORDER = [
 export default function ImageDetail({ image, onClose, onUpdated, onDeleted, onSearchFilm, onFindSimilar, onCrop }) {
   const isMobile = useIsMobile();
   const { showToast } = useToast();
+  const photoFolder = usePhotoFolder();
+  const [copyingLink, setCopyingLink] = useState(false);
+
+  const copyForObsidian = async () => {
+    setCopyingLink(true);
+    try {
+      const res = await fetch(`/api/images/${image.id}/obsidian-link`, { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      showToast('Copied. Paste it into your Obsidian note.', 'success');
+    } catch (e) {
+      showToast(e.message || 'Couldn’t make the link — try again.', 'error');
+    } finally {
+      setCopyingLink(false);
+    }
+  };
   const [fullImage, setFullImage] = useState(null);
   const [fullError, setFullError] = useState(false);
 
@@ -698,6 +715,17 @@ export default function ImageDetail({ image, onClose, onUpdated, onDeleted, onSe
           >
             ↓ Download
           </a>
+
+          {photoFolder && (
+            <button
+              onClick={copyForObsidian}
+              disabled={copyingLink}
+              style={footBtn(onSurfaceMuted)}
+              title="Copy a Dropbox embed of this photo to paste into an Obsidian note"
+            >
+              {copyingLink ? 'Copying…' : '⧉ Copy for Obsidian'}
+            </button>
+          )}
 
           {!confirmDelete ? (
             <button

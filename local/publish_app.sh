@@ -1,11 +1,11 @@
 #!/bin/bash
-# Copies the current Frame Atlas code into Google Drive's  Frame Atlas/App  folder,
+# Copies the current Frame Atlas code into Dropbox's  Frame Atlas/App  folder,
 # which is what BOTH computers run. Run this after changing the code:
 #   bash local/publish_app.sh            (builds the web interface first)
 #   bash local/publish_app.sh <dest>     (copy somewhere else, e.g. for testing)
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-DEST="${1:-$(ls -d "$HOME"/Library/CloudStorage/GoogleDrive-*/"My Drive/Frame Atlas" | head -1)/App}"
+DEST="${1:-$HOME/Library/CloudStorage/Dropbox/Frame Atlas/App}"
 
 (cd "$REPO/frontend" && npm run build >/dev/null)
 rm -rf "$REPO/backend/static" && cp -R "$REPO/frontend/dist" "$REPO/backend/static"
