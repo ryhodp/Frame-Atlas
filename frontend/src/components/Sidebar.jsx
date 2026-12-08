@@ -1,6 +1,7 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../AuthContext'
 import { useIsMobile } from '../hooks/useIsMobile'
+import QuitButton, { useLocalMode } from './QuitButton'
 import { black, onSurfaceFaint, onSurfaceMuted, onSurfaceVariant, onSurfaceWarm, outline, primary, sidebarSurface, white, withAlpha } from '../theme'
 
 // Minimal line icons, matching the app's existing inline-SVG convention
@@ -49,6 +50,7 @@ function Sidebar({ mobileOpen = false, onClose }) {
   const navigate = useNavigate()
   const { user, isAdmin, logout } = useAuth()
   const isMobile = useIsMobile()
+  const localMode = useLocalMode()
   const roleLinks = isAdmin ? ADMIN_NAV_LINKS : NON_ADMIN_NAV_LINKS
   const NAV_LINKS = [...BASE_NAV_LINKS, ...roleLinks, { to: '/settings', label: 'Settings', icon: 'settings' }]
 
@@ -172,16 +174,18 @@ function Sidebar({ mobileOpen = false, onClose }) {
                 {user.username}
               </span>
             </div>
-            <button
-              onClick={handleLogout}
-              title="Log out"
-              style={{
-                background: 'none', border: `1px solid ${withAlpha(white,0.12)}`, color: onSurfaceFaint,
-                borderRadius: '6px', padding: '5px 9px', fontSize: '11px', cursor: 'pointer', fontFamily: 'inherit', flexShrink: 0,
-              }}
-            >
-              Log out
-            </button>
+            {localMode ? <QuitButton /> : (
+              <button
+                onClick={handleLogout}
+                title="Log out"
+                style={{
+                  background: 'none', border: `1px solid ${withAlpha(white,0.12)}`, color: onSurfaceFaint,
+                  borderRadius: '6px', padding: '5px 9px', fontSize: '11px', cursor: 'pointer', fontFamily: 'inherit', flexShrink: 0,
+                }}
+              >
+                Log out
+              </button>
+            )}
           </div>
         )}
       </nav>

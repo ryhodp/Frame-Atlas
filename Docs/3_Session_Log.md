@@ -4182,3 +4182,28 @@ with tests; full browser before/after incl. the V35/V38 rules.
 
 ### Starting point for next session
 Day 47 — the masonry grid + infinite scroll + view-logging → `<ImageGrid>` component.
+
+---
+
+## 2026-12-07 — V96 + V97: off Railway, running locally (Mac + PC)
+
+### What was built
+- V96: `local/frameatlas_launcher.py` (library lives in Drive `Frame Atlas/Library Data/library.db`,
+  app runs on a local copy, saves every 10 min and on quit), `local/publish_app.sh` (updates Drive
+  `Frame Atlas/App`, which both computers run), local auto-login (`FA_AUTO_LOGIN`).
+- V97: Quit button replaces Log out when local (`routes_local.py`, `QuitButton.jsx`); Mac app icon
+  (`local/make_mac_app.sh`) and a windowless Windows `.bat`; fixed a false "other computer saved"
+  warning when a save was interrupted.
+- All three Railway projects deleted; Hobby plan cancelled (ends 2026-12-26).
+
+### Verification
+46 Python + `.mjs` tests green; Quit tested in a browser on a scratch library; interrupted-save and
+real-conflict cases checked. The PC has NOT been tested yet.
+
+### Technical debt / notes
+- Google "Upload" reconnect needs `http://localhost:8080/api/auth/google/callback` added in Google
+  Cloud Console if it is ever required.
+- CLAUDE.md still describes Railway hosting and auto-deploy; both are gone.
+
+### Starting point for next session
+Set up and test on the PC.

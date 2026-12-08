@@ -12,21 +12,23 @@ OPEN
   Mac: double-click "Frame Atlas" on the Desktop.
   PC:  double-click "Start Frame Atlas (Windows).bat" in Frame Atlas\App
        (or your desktop shortcut to it).
-  A window opens, then your browser at http://localhost:8080 — no password needed.
+  Your browser opens at http://localhost:8080. No password, no extra window.
+  If you closed the tab, just open Frame Atlas again.
 
 QUIT
-  Go back to that window and press Enter. It saves the library to Drive.
-  (It also saves by itself every 10 minutes.)
+  Click "Quit" at the bottom left inside Frame Atlas. It saves your library to
+  Drive and tells you when it's done. (It also saves every 10 minutes.)
+  Closing only the browser tab leaves it running in the background.
 
 SWITCHING COMPUTERS
-  1. Quit on the first computer (press Enter) and let Google Drive finish syncing.
-  2. Open on the other computer. If it still sees the first one as open, it warns
-     you; type OPEN only if you're sure the first computer is closed.
+  1. Quit on the first computer and let Google Drive finish syncing.
+  2. Open on the other computer. If it still sees the first one as open, it asks
+     before opening. Say yes only if you're sure the first one is closed.
   Never use both at the same time.
 
 IF SOMETHING GOES WRONG
-  The window shows the reason. The full log is in your home folder:
-  FrameAtlas/frame-atlas.log. Older backups are in Library Data.
+  A pop-up shows the reason. The logs are in your home folder:
+  FrameAtlas/launcher.log and FrameAtlas/frame-atlas.log. Older backups are in Library Data.
 
 FIRST TIME ON THE PC
   Install Python 3.12 from python.org (tick "Add python.exe to PATH").

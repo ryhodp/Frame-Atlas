@@ -35,8 +35,10 @@ import sys
 import threading
 import time
 import urllib.request
+import socket
 import webbrowser
 from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 BACKEND = os.path.join(APP_DIR, 'backend')
@@ -51,6 +53,8 @@ DATA = os.path.join(HOME, 'data')
 LOCAL_DB = os.path.join(DATA, 'library.db')
 STATE = os.path.join(DATA, 'state.json')
 LOG = os.path.join(HOME, 'frame-atlas.log')
+LAUNCHER_LOG = os.path.join(HOME, 'launcher.log')
+QUIT_FILE = os.path.join(DATA, 'quit.request')
 VENV = os.path.join(HOME, 'venv')
 VPY = os.path.join(VENV, 'Scripts', 'python.exe') if os.name == 'nt' else os.path.join(VENV, 'bin', 'python')
 
@@ -61,10 +65,45 @@ MACHINE = os.environ.get('FA_MACHINE_NAME') or platform.node() or 'this computer
 OPEN_BROWSER = not os.environ.get('FA_NO_BROWSER')
 
 _save_lock = threading.Lock()
+# --app = started from the app icon: no Terminal window, so messages go to a log
+# file and anything you need to see or answer comes up as a pop-up.
+APP_MODE = '--app' in sys.argv
 
 
 def say(msg=''):
     print(msg, flush=True)
+
+
+def _mac_dialog(msg, buttons, default):
+    script = ('on run argv\n display dialog (item 1 of argv) with title "Frame Atlas" '
+              f'buttons {{{buttons}}} default button "{default}"\nend run')
+    return subprocess.run(['osascript', '-e', script, msg], capture_output=True, text=True).stdout
+
+
+def alert(msg):
+    say(msg)
+    if not APP_MODE:
+        return
+    if os.name == 'nt':
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(0, msg, 'Frame Atlas', 0x40000)
+    elif sys.platform == 'darwin':
+        _mac_dialog(msg, '"OK"', 'OK')
+
+
+def confirm(msg):
+    say(msg)
+    if not APP_MODE:
+        return input('Type OPEN to continue anyway > ').strip().upper() == 'OPEN'
+    if os.name == 'nt':
+        import ctypes  # Yes/No, "No" preselected
+        return ctypes.windll.user32.MessageBoxW(0, msg + '\n\nOpen anyway?', 'Frame Atlas', 0x40134) == 6
+    return 'Open anyway' in _mac_dialog(msg, '"Cancel", "Open anyway"', 'Cancel')
+
+
+def fail(msg):
+    alert(msg)
+    sys.exit(1)
 
 
 def read_json(path):
@@ -121,6 +160,11 @@ def remove_local_journals():
 
 # ── setup ────────────────────────────────────────────────────────────────────
 
+def quiet():
+    """Windows: stop helper programs from flashing up their own black windows."""
+    return {'creationflags': subprocess.CREATE_NO_WINDOW} if os.name == 'nt' else {}
+
+
 def ensure_venv():
     req = os.path.join(BACKEND, 'requirements.txt')
     with open(req, 'rb') as f:
@@ -128,15 +172,16 @@ def ensure_venv():
     marker = os.path.join(VENV, 'frame-atlas-requirements.sha256')
     if not os.path.exists(VPY):
         if sys.version_info[:2] not in ((3, 11), (3, 12)):
-            say(f'Frame Atlas needs Python 3.11 or 3.12 (this is {platform.python_version()}).')
-            say('Install Python 3.12 from python.org, then open Frame Atlas again.')
-            sys.exit(1)
-        say('First launch on this computer: setting up Frame Atlas (a few minutes, once)...')
-        subprocess.check_call([sys.executable, '-m', 'venv', VENV])
+            fail(f'Frame Atlas needs Python 3.11 or 3.12 (this is {platform.python_version()}). '
+                 'Install Python 3.12 from python.org, then open Frame Atlas again.')
+        threading.Thread(target=alert, daemon=True, args=(
+            'First launch on this computer: setting up takes a few minutes. '
+            'Your browser will open by itself when it is ready.',)).start()
+        subprocess.check_call([sys.executable.replace('pythonw.exe', 'python.exe'), '-m', 'venv', VENV], **quiet())
     if (open(marker).read().strip() if os.path.exists(marker) else '') != req_hash:
         say('Installing the packages Frame Atlas needs...')
-        subprocess.check_call([VPY, '-m', 'pip', 'install', '-q', '--upgrade', 'pip'])
-        subprocess.check_call([VPY, '-m', 'pip', 'install', '-q', '-r', req])
+        subprocess.check_call([VPY, '-m', 'pip', 'install', '-q', '--upgrade', 'pip'], **quiet())
+        subprocess.check_call([VPY, '-m', 'pip', 'install', '-q', '-r', req], **quiet())
         with open(marker, 'w') as f:
             f.write(req_hash)
 
@@ -195,6 +240,10 @@ def save_to_drive(reason=''):
             return
         digest = sha256(snap)
         if digest != st.get('base_sha'):
+            # Noted BEFORE Drive is touched: if this process is killed right
+            # after uploading, the next launch still knows that save was ours.
+            st['pending_sha'] = digest
+            write_json(STATE, st)
             staging = DRIVE_DB + '.uploading'
             shutil.copyfile(snap, staging)
             os.replace(staging, DRIVE_DB)
@@ -202,7 +251,7 @@ def save_to_drive(reason=''):
                                  'saved_by': MACHINE, 'saved_at': datetime.now().isoformat(timespec='seconds')})
             say(f'Saved library to Google Drive{(" (" + reason + ")") if reason else ""} at {datetime.now():%H:%M}.')
         os.remove(snap)
-        st.update(base_sha=digest, saved_counter=counter, force_save=False)
+        st.update(base_sha=digest, saved_counter=counter, force_save=False, pending_sha=None)
         write_json(STATE, st)
 
 
@@ -222,13 +271,11 @@ def download_from_drive():
         side = read_json(SIDECAR) or {}
         expected = side.get('sha256')
     else:
-        say('!! Drive still has an older copy than the last save. Open Google Drive, let it finish syncing, then try again.')
         os.remove(tmp)
-        sys.exit(1)
+        fail('Drive still has an older copy than the last save. Open Google Drive, let it finish syncing, then try again.')
     if not quick_check(tmp):
-        say('!! The library in Drive failed its integrity check. Nothing was changed. Restore one of the backups in Library Data.')
         os.remove(tmp)
-        sys.exit(1)
+        fail('The library in Drive failed its integrity check. Nothing was changed. Restore one of the backups in Library Data.')
     remove_local_journals()
     os.replace(tmp, LOCAL_DB)
     write_json(STATE, {'base_sha': digest, 'saved_counter': change_counter(LOCAL_DB), 'dirty': False})
@@ -237,21 +284,21 @@ def download_from_drive():
 def open_library():
     os.makedirs(DATA, exist_ok=True)
     if not os.path.isdir(LIB_DIR):
-        say(f'!! Cannot find the Library Data folder: {LIB_DIR}\n   Is Google Drive running and signed in?')
-        sys.exit(1)
+        fail(f'Cannot find the Library Data folder:\n{LIB_DIR}\nIs Google Drive running and signed in?')
 
     lock = read_json(LOCK)
     if lock and lock.get('machine') != MACHINE:
-        say(f"Frame Atlas looks OPEN on {lock.get('machine')} (since {lock.get('since')}).")
-        say('Quit it there first (press Enter in its window) and let Google Drive finish syncing.')
-        say('If that computer is off or crashed and you are sure, type OPEN to continue anyway.')
-        if input('> ').strip().upper() != 'OPEN':
+        if not confirm(f"Frame Atlas looks OPEN on {lock.get('machine')} (since {lock.get('since')}).\n"
+                       'Quit it there first and let Google Drive finish syncing. Only open anyway if '
+                       'you are sure that computer is off or Frame Atlas is closed there.'):
             sys.exit(0)
 
     st = state()
     side = read_json(SIDECAR) or {}
-    if st.get('dirty') and os.path.exists(LOCAL_DB):
-        if side.get('sha256') in (None, st.get('base_sha')):
+    unsaved = (st.get('dirty') and os.path.exists(LOCAL_DB)
+               and (st.get('force_save') or change_counter(LOCAL_DB) != st.get('saved_counter')))
+    if unsaved:
+        if side.get('sha256') in (None, st.get('base_sha'), st.get('pending_sha')):
             say('Last session on this computer ended before its final save. Saving those changes to Drive now...')
             st['force_save'] = True
             write_json(STATE, st)
@@ -259,8 +306,8 @@ def open_library():
             return
         keep = os.path.join(LIB_DIR, f"library-unsaved-{MACHINE}-{datetime.now():%Y-%m-%d-%H%M}.db")
         shutil.copyfile(LOCAL_DB, keep)
-        say('!! This computer had unsaved changes, but the other computer saved a newer library since.')
-        say(f'   Using the newer one. This computer\'s version was kept as:\n   {keep}')
+        alert('This computer had unsaved changes, but a newer library was saved since. '
+              f'Using the newer one. This computer\'s version was kept as:\n{keep}')
 
     if os.path.exists(DRIVE_DB):
         say('Opening the library from Google Drive...')
@@ -272,8 +319,7 @@ def open_library():
         write_json(STATE, st)
         save_to_drive('first save')
     else:
-        say(f'!! No library found at {DRIVE_DB}')
-        sys.exit(1)
+        fail(f'No library found at {DRIVE_DB}')
 
 
 def mark_open():
@@ -305,12 +351,13 @@ def healthy():
 def start_app():
     env = {k: v for k, v in os.environ.items() if not k.startswith(('FA_', 'GOOGLE_', 'GEMINI_', 'FLASK_'))}
     env.update(load_env())
-    env.update(FA_DB_PATH=LOCAL_DB, FA_AUTO_LOGIN='1', PYTHONUNBUFFERED='1', PYTHONDONTWRITEBYTECODE='1')
+    env.update(FA_DB_PATH=LOCAL_DB, FA_AUTO_LOGIN='1', FA_QUIT_FILE=QUIT_FILE, PYTHONUNBUFFERED='1', PYTHONDONTWRITEBYTECODE='1')
     log = open(LOG, 'a', encoding='utf-8')
     log.write(f'\n===== {datetime.now():%Y-%m-%d %H:%M:%S} on {MACHINE} =====\n')
     log.flush()
     code = f"import app; app.app.run(host='127.0.0.1', port={PORT}, debug=False, threaded=True)"
-    kwargs = {'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == 'nt' else {'start_new_session': True}
+    kwargs = ({'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW}
+              if os.name == 'nt' else {'start_new_session': True})
     return subprocess.Popen([VPY, '-c', code], cwd=BACKEND, env=env, stdout=log, stderr=subprocess.STDOUT, **kwargs)
 
 
@@ -332,24 +379,82 @@ def autosave_loop(stop):
             say(f'!! Autosave failed ({e}). Will try again in 10 minutes.')
 
 
+def status_server(status):
+    """After the app stops, answer on the same address just long enough for the
+    browser page to hear whether the save worked."""
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            found = self.path == '/api/local/quit-status'
+            body = json.dumps(status if found else {'status': 'closing'}).encode()
+            self.send_response(200 if found else 503)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            if found and status['state'] != 'saving':
+                status['seen'] = True
+
+        def log_message(self, *args):
+            pass
+    try:
+        server = ThreadingHTTPServer(('127.0.0.1', PORT), Handler)
+    except OSError:
+        return None
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def wait_for_quit(proc):
+    """Returns when the Quit button is pressed, Enter is pressed (Terminal
+    use), or the app dies on its own."""
+    enter = threading.Event()
+    if not APP_MODE and sys.stdin and not sys.stdin.closed:
+        def read():
+            try:
+                input()
+                enter.set()
+            except (EOFError, OSError):
+                pass
+        threading.Thread(target=read, daemon=True).start()
+    while not enter.wait(0.5):
+        if os.path.exists(QUIT_FILE):
+            return
+        if proc.poll() is not None:
+            alert(f'Frame Atlas stopped unexpectedly. Saving your library now. Details are in {LOG}')
+            return
+
+
 def main():
-    say('Frame Atlas\n')
+    os.makedirs(HOME, exist_ok=True)
+    if APP_MODE:
+        sys.stdout = sys.stderr = open(LAUNCHER_LOG, 'a', encoding='utf-8', buffering=1)
+    say(f'Frame Atlas  {datetime.now():%Y-%m-%d %H:%M}\n')
     if healthy():
         say(f'Frame Atlas is already open on this computer: {URL}')
         if OPEN_BROWSER:
             webbrowser.open(URL)
         return
-    os.makedirs(HOME, exist_ok=True)
+    # One launcher at a time, including while another is still starting or saving.
+    guard = socket.socket()
+    try:
+        guard.bind(('127.0.0.1', PORT + 1))
+        guard.listen()
+    except OSError:
+        alert('Frame Atlas is still starting up or saving. Give it a moment, then open it again.')
+        return
     ensure_venv()
     open_library()
     mark_open()
+    if os.path.exists(QUIT_FILE):
+        os.remove(QUIT_FILE)
 
     proc = start_app()
     stop = threading.Event()
 
     def on_signal(*_):
         raise KeyboardInterrupt
-    for name in ('SIGTERM', 'SIGHUP', 'SIGBREAK'):
+    names = ('SIGTERM', 'SIGHUP', 'SIGBREAK')
+    for name in names:
         if hasattr(signal, name):
             signal.signal(getattr(signal, name), on_signal)
 
@@ -364,30 +469,45 @@ def main():
             raise RuntimeError('the app did not start within 3 minutes')
         threading.Thread(target=autosave_loop, args=(stop,), daemon=True).start()
         say(f'\nFrame Atlas is running: {URL}')
-        say('Leave this window open while you use it.')
-        say('To QUIT: come back here and press Enter (this saves your library to Drive).\n')
+        say('To quit, click Quit at the bottom left inside Frame Atlas.\n')
         if OPEN_BROWSER:
             webbrowser.open(URL)
-        try:
-            input()
-        except EOFError:
-            proc.wait()
+        wait_for_quit(proc)
     except KeyboardInterrupt:
         pass
     except Exception as e:
-        say(f'\n!! Frame Atlas could not start: {e}. Last lines of {LOG}:')
         with open(LOG, encoding='utf-8', errors='replace') as f:
             say(''.join(f.readlines()[-25:]))
+        alert(f'Frame Atlas could not start: {e}. Details are in {LOG}')
     finally:
+        # Don't let a second signal (closing a window, shutting down) cut the save off.
+        for name in names + ('SIGINT',):
+            if hasattr(signal, name):
+                signal.signal(getattr(signal, name), signal.SIG_IGN)
         stop.set()
+        quit_clicked = os.path.exists(QUIT_FILE)
         say('Closing Frame Atlas and saving your library to Google Drive...')
         stop_app(proc)
+        status = {'state': 'saving'}
+        server = status_server(status) if quit_clicked else None
         try:
             save_to_drive('on quit')
             mark_closed()
+            status['state'] = 'saved'
             say('Done. Wait for Google Drive to finish syncing before opening Frame Atlas on the other computer.')
         except Exception as e:
-            say(f'!! Final save failed ({e}). Your changes are safe on this computer and will be saved next time you open Frame Atlas here.')
+            status['state'] = 'failed'
+            alert(f'The final save to Google Drive failed ({e}). Your changes are safe on this computer '
+                  'and will be saved the next time you open Frame Atlas here.')
+        if quit_clicked:
+            os.remove(QUIT_FILE)
+        if server:
+            for _ in range(60):
+                if status.get('seen'):
+                    break
+                time.sleep(0.25)
+            server.shutdown()
+            server.server_close()
 
 
 if __name__ == '__main__':

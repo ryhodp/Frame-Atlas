@@ -123,6 +123,7 @@ import routes_share
 import routes_sync
 import routes_account
 import routes_analytics
+import routes_local
 
 
 app = Flask(__name__, static_folder='static', static_url_path='/static')
@@ -164,6 +165,7 @@ app.register_blueprint(routes_share.bp)
 app.register_blueprint(routes_sync.bp)
 app.register_blueprint(routes_account.bp)
 app.register_blueprint(routes_analytics.bp)
+app.register_blueprint(routes_local.bp)
 
 
 # The whole app is login-gated except core.PUBLIC_API_ROUTES and the public
